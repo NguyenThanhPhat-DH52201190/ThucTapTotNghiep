@@ -30,6 +30,11 @@ class MasterPlanController extends Controller
         return filled($value) ? $value : null;
     }
 
+    private function nullableDateTime($value): ?string
+    {
+        return filled($value) ? Carbon::parse($value)->format('Y-m-d H:i:s') : null;
+    }
+
     private function nullableInteger($value): ?int
     {
         return filled($value) ? (int) $value : null;
@@ -239,7 +244,13 @@ class MasterPlanController extends Controller
             ->where('is_active', 1)
             ->orderBy('name')
             ->get();
-        if (in_array($request->user()?->role, ['qa_qc', 'accountant'], true)) {
+        if ($request->user()?->role === 'qa_qc') {
+            $plan = $plan->sort(function ($a, $b) {
+                $cutoffCompare = strcmp((string) ($a->cutoff_time ?? '9999-12-31 23:59:59'), (string) ($b->cutoff_time ?? '9999-12-31 23:59:59'));
+                if ($cutoffCompare !== 0) return $cutoffCompare;
+                return strcmp((string) ($a->Confirm_date ?? '9999-12-31'), (string) ($b->Confirm_date ?? '9999-12-31'));
+            })->values();
+        } elseif ($request->user()?->role === 'accountant') {
             // Put upcoming shipment dates first, in calendar order. Rows without
             // a Confirmed Date remain visible at the end of these grouped views.
             $plan = $plan->sortBy(fn ($item) => filled($item->Confirm_date)
@@ -277,7 +288,7 @@ class MasterPlanController extends Controller
         $sheet->setTitle($isQaQc ? 'QAQC Master Plan' : 'MasterPlan');
 
         $headers = $isQaQc ? [
-            'CU', 'Line', 'Style', 'PO', 'Order Quantity', 'Confirmed Date',
+            'CU', 'Line', 'Style', 'PO', 'Order Quantity', 'Confirmed Date', 'Cutoff Time',
             'Warehouse Date', 'Third-Party Inspection', 'Inspection Date', 'Status',
         ] : [
             'CU',
@@ -290,6 +301,7 @@ class MasterPlanController extends Controller
             'Qty_dis',
             'Require_date',
             'Confirm_date',
+            'Cutoff Time',
             'Planned Cut Start',
             'Planned Cut End',
             'Planned Sew Start',
@@ -323,6 +335,7 @@ class MasterPlanController extends Controller
                 $item->PO ?? '',
                 $item->Order_Qty ?? '',
                 $item->Confirm_date ?? '',
+                $item->cutoff_time ? Carbon::parse($item->cutoff_time)->format('H d/m/Y') : '',
                 $item->inWHDate ?? '',
                 $item->{'3rd_PartyInspection'} ?? '',
                 $item->qa_inspection_date ?? '',
@@ -338,6 +351,7 @@ class MasterPlanController extends Controller
                 $item->Qty_dis ?? '',
                 $item->Require_date ?? '',
                 $item->Confirm_date ?? '',
+                $item->cutoff_time ? Carbon::parse($item->cutoff_time)->format('H d/m/Y') : '',
                 $item->planned_cut_start ?? '',
                 $item->planned_cut_end ?? '',
                 $item->planned_sew_start ?? '',
@@ -625,6 +639,7 @@ class MasterPlanController extends Controller
             'rows.*.Line' => 'required|string|max:100',
             'rows.*.LineColor' => ['required', 'regex:/^#(?:[A-Fa-f0-9]{3}){1,2}$/'],
             'rows.*.highlight_color' => 'nullable|in:yellow,green',
+            'rows.*.cutoff_time' => 'nullable|date_format:Y-m-d\\TH:i',
             'rows.*.Qty_dis' => 'nullable|integer|min:0',
             'rows.*.mps_status' => 'nullable|in:planned,in_production,completed,on_hold',
             'rows.*.mps_priority' => 'nullable|in:low,medium,high,urgent',
@@ -684,6 +699,7 @@ class MasterPlanController extends Controller
                     'Line' => $row['Line'],
                     'LineColor' => $row['LineColor'],
                     'highlight_color' => $row['highlight_color'] ?? null,
+                    'cutoff_time' => $this->nullableDateTime($row['cutoff_time'] ?? null),
                     'Qty_dis' => $this->nullableInteger($row['Qty_dis'] ?? null),
                     'mps_status' => $row['mps_status'] ?? 'planned',
                     'mps_priority' => $row['mps_priority'] ?? 'medium',
@@ -840,7 +856,7 @@ class MasterPlanController extends Controller
         $fieldsByRole = [
             'warehouse' => ['Norm_date', 'fabric_issue_date', 'trims_issue_date', 'mps_notes'],
             'accountant' => ['mps_notes'],
-            'qa_qc' => ['3rd_PartyInspection', 'qa_inspection_date', 'qa_status'],
+            'qa_qc' => ['3rd_PartyInspection', 'qa_inspection_date', 'qa_status', 'cutoff_time'],
             'ppic' => ['Fabric1', 'ETA1', 'Actual', 'Fabric2', 'ETA2', 'Linning', 'ETA3', 'Pocket', 'ETA4', 'Trim'],
         ];
         $fields = $fieldsByRole[$role];
@@ -850,6 +866,7 @@ class MasterPlanController extends Controller
                 'mps_notes' => 'nullable|string|max:5000',
                 '3rd_PartyInspection' => 'nullable|string|max:50',
                 'qa_status' => 'required|in:approved,not_approved',
+                'cutoff_time' => 'nullable|date_format:Y-m-d\\TH:i',
                 'Fabric1', 'Fabric2', 'Linning', 'Pocket', 'Trim' => 'nullable|string|max:50',
                 'ETA1', 'Actual', 'ETA2', 'ETA3', 'ETA4' => 'nullable|date',
             };
@@ -861,11 +878,13 @@ class MasterPlanController extends Controller
                 $updates = ['updated_at' => now()];
                 foreach ($fields as $field) {
                     $value = $row[$field] ?? null;
-                    $updates[$field] = in_array($field, ['Norm_date', 'fabric_issue_date', 'trims_issue_date', 'qa_inspection_date', 'ETA1', 'Actual', 'ETA2', 'ETA3', 'ETA4'], true)
+                    $updates[$field] = $field === 'cutoff_time'
+                        ? $this->nullableDateTime($value)
+                        : (in_array($field, ['Norm_date', 'fabric_issue_date', 'trims_issue_date', 'qa_inspection_date', 'ETA1', 'Actual', 'ETA2', 'ETA3', 'ETA4'], true)
                         ? $this->nullableDate($value)
                         : (in_array($field, ['3rd_PartyInspection', 'mps_notes', 'Fabric1', 'Fabric2', 'Linning', 'Pocket', 'Trim'], true)
                             ? (filled($value) ? $value : null)
-                            : $value);
+                            : $value));
                 }
                 DB::table('mtp')->where('id', $row['id'])->update($updates);
             }
@@ -882,12 +901,14 @@ class MasterPlanController extends Controller
         $data = $request->validate([
             '3rd_PartyInspection' => 'nullable|string|max:50',
             'qa_inspection_date' => 'nullable|date',
+            'cutoff_time' => 'nullable|date_format:Y-m-d\\TH:i',
             'qa_status' => 'required|in:approved,not_approved',
         ]);
 
         $updated = DB::table('mtp')->where('id', $id)->update([
             '3rd_PartyInspection' => filled($data['3rd_PartyInspection'] ?? null) ? $data['3rd_PartyInspection'] : null,
             'qa_inspection_date' => $this->nullableDate($data['qa_inspection_date'] ?? null),
+            'cutoff_time' => $this->nullableDateTime($data['cutoff_time'] ?? null),
             'qa_status' => $data['qa_status'],
             'updated_at' => now(),
         ]);
@@ -902,7 +923,7 @@ class MasterPlanController extends Controller
         $plan = DB::table('mtp')
             ->leftJoin('ocs', 'mtp.CU', '=', 'ocs.CS')
             ->select(
-                'mtp.id', 'mtp.CU', 'mtp.Line', 'mtp.Qty_dis', 'mtp.Require_date', 'mtp.Confirm_date',
+                'mtp.id', 'mtp.CU', 'mtp.Line', 'mtp.Qty_dis', 'mtp.Require_date', 'mtp.Confirm_date', 'mtp.cutoff_time',
                 'mtp.inWHDate', 'mtp.3rd_PartyInspection', 'mtp.qa_inspection_date', 'mtp.qa_status',
                 'ocs.SNo as Style', 'ocs.ONum as PO', 'ocs.Qty as Order_Qty'
             )

@@ -618,9 +618,11 @@ $hideMidCols = $isAccountant;
 
 @if($isQaQc || $isAccountant)
 @php
-    $qaQcGroups = collect($plan)->groupBy(fn ($item) => filled($item->Confirm_date)
-        ? substr((string) $item->Confirm_date, 0, 7)
-        : 'undated');
+    $qaQcGroups = $isQaQc
+        ? collect(['all' => collect($plan)])
+        : collect($plan)->groupBy(fn ($item) => filled($item->Confirm_date)
+            ? substr((string) $item->Confirm_date, 0, 7)
+            : 'undated');
 @endphp
 <div class="table-responsive masterplan-scroll">
     <table class="table masterplan-table {{ $isAccountant ? 'masterplan-accountant-table' : '' }}">
@@ -633,6 +635,7 @@ $hideMidCols = $isAccountant;
                 <th scope="col" class="col-po sticky-col sticky-4">PO</th>
                 <th scope="col" class="col-qty">Order Quantity</th>
                 <th scope="col" class="col-date col-date-sticky sticky-col sticky-5">Confirmed Date</th>
+                <th scope="col" class="col-date">Cutoff Time</th>
                 <th scope="col" class="col-date">Warehouse Date</th>
                 @if($isQaQc)
                 <th scope="col" class="col-wide" style="min-width: 170px">Third-Party Inspection</th>
@@ -646,18 +649,27 @@ $hideMidCols = $isAccountant;
         </thead>
         <tbody>
             @forelse($qaQcGroups as $month => $items)
+            @unless($isQaQc)
             <tr class="table-warning">
-                <th colspan="{{ $isQaQc ? 11 : 10 }}" class="text-start">{{ $month === 'undated' ? 'Chưa có Confirmed Date' : 'Tháng ' . substr($month, 5, 2) . '/' . substr($month, 0, 4) }}</th>
+                <th colspan="11" class="text-start">{{ $month === 'undated' ? 'Chưa có Confirmed Date' : 'Tháng ' . substr($month, 5, 2) . '/' . substr($month, 0, 4) }}</th>
             </tr>
+            @endunless
             @foreach($items as $item)
             <tr class="{{ ($item->highlight_color ?? '') === 'yellow' ? 'masterplan-highlight-yellow' : (($item->highlight_color ?? '') === 'green' ? 'masterplan-highlight-green' : '') }}">
-                <td>{{ ($item->highlight_color ?? '') === 'yellow' ? 'Đang làm (vàng)' : (($item->highlight_color ?? '') === 'green' ? 'Hoàn thành (xanh)' : '') }}</td>
+                <td>{{ ($item->highlight_color ?? '') === 'yellow' ? 'Đang làm' : (($item->highlight_color ?? '') === 'green' ? 'Hoàn thành' : '') }}</td>
                 <td class="col-code sticky-col sticky-1">{{ $item->CU }}</td>
                 <td class="col-line sticky-col sticky-2 line-color-cell" data-line-color="{{ $item->LineColor ?? '#808080' }}">{{ $item->Line }}</td>
                 <td class="col-style sticky-col sticky-3">{{ $item->Style }}</td>
                 <td class="col-po sticky-col sticky-4">{{ $item->PO }}</td>
                 <td class="col-qty">{{ $item->Order_Qty }}</td>
                 <td class="col-date col-date-sticky sticky-col sticky-5">{{ $item->Confirm_date ?? '' }}</td>
+                <td class="col-date">
+                    @if($isQaQc)
+                    <input form="masterplan-row-{{ $item->id }}" type="datetime-local" name="cutoff_time" class="form-control form-control-sm masterplan-inline-input" value="{{ $item->cutoff_time ? \Carbon\Carbon::parse($item->cutoff_time)->format('Y-m-d\\TH:i') : '' }}" aria-label="Cutoff time for {{ $item->CU }}">
+                    @else
+                    {{ $item->cutoff_time ? \Carbon\Carbon::parse($item->cutoff_time)->format('H d/m/Y') : '' }}
+                    @endif
+                </td>
                 <td>{{ $item->inWHDate ?? '' }}</td>
                 @if($isQaQc)
                 <td><input form="masterplan-row-{{ $item->id }}" type="text" name="3rd_PartyInspection" maxlength="50" class="form-control form-control-sm masterplan-inline-input" value="{{ $item->{'3rd_PartyInspection'} ?? '' }}" aria-label="Third-party inspection for {{ $item->CU }}"></td>
@@ -674,7 +686,7 @@ $hideMidCols = $isAccountant;
             </tr>
             @endforeach
             @empty
-            <tr><td colspan="{{ $isQaQc ? 11 : 10 }}" class="text-center">No data</td></tr>
+            <tr><td colspan="{{ $isQaQc ? 12 : 11 }}" class="text-center">No data</td></tr>
             @endforelse
         </tbody>
     </table>
@@ -689,20 +701,21 @@ $hideMidCols = $isAccountant;
     <table id="warehouseMasterplanTable" class="table table-hover align-middle mb-0 masterplan-table">
         <thead class="table-light"><tr>
             <th>Highlight</th><th>CU</th><th>Line</th><th>Style</th><th>PO</th><th>Order Qty</th><th>Qty Dis</th>
-            <th>Confirm Date</th><th>Norm Date</th><th>Fabric Issue Date</th><th>Trims Issue Date</th>
+            <th>Confirm Date</th><th>Cutoff Time</th><th>Norm Date</th><th>Fabric Issue Date</th><th>Trims Issue Date</th>
             <th>LT</th><th>FirstOPT</th><th>Finish_SEW</th><th>EX_Fact</th><th>Notes</th><th>Action</th>
         </tr></thead>
         <tbody>
         @php $warehouseLineGroups = collect($plan)->groupBy('Line'); @endphp
         @forelse($warehouseLineGroups as $line => $lineItems)
             <tr class="table-secondary fw-bold">
-                <td colspan="17" class="text-start">Line: {{ $line ?: 'Unassigned' }}</td>
+                <td colspan="18" class="text-start">Line: {{ $line ?: 'Unassigned' }}</td>
             </tr>
             @foreach($lineItems as $item)
             <tr class="{{ ($item->highlight_color ?? '') === 'yellow' ? 'masterplan-highlight-yellow' : (($item->highlight_color ?? '') === 'green' ? 'masterplan-highlight-green' : '') }}">
-                <td>{{ ($item->highlight_color ?? '') === 'yellow' ? 'Đang làm (vàng)' : (($item->highlight_color ?? '') === 'green' ? 'Hoàn thành (xanh)' : '') }}</td>
+                <td>{{ ($item->highlight_color ?? '') === 'yellow' ? 'Đang làm' : (($item->highlight_color ?? '') === 'green' ? 'Hoàn thành' : '') }}</td>
                 <td>{{ $item->CU }}</td><td class="line-color-cell" data-line-color="{{ preg_match('/^#(?:[A-Fa-f0-9]{3}){1,2}$/', (string) $item->LineColor) ? $item->LineColor : '#808080' }}" style="background-color: {{ preg_match('/^#(?:[A-Fa-f0-9]{3}){1,2}$/', (string) $item->LineColor) ? $item->LineColor : '#808080' }}">{{ $item->Line }}</td><td>{{ $item->Style }}</td><td>{{ $item->PO }}</td>
                 <td>{{ $item->Order_Qty }}</td><td>{{ $item->Qty_dis }}</td><td>{{ $item->Confirm_date }}</td>
+                <td>{{ $item->cutoff_time ? \Carbon\Carbon::parse($item->cutoff_time)->format('H d/m/Y') : '' }}</td>
                 <td><input form="masterplan-row-{{ $item->id }}" type="date" name="Norm_date" class="form-control form-control-sm warehouse-inline-input masterplan-inline-input" value="{{ $item->Norm_date ? \Carbon\Carbon::parse($item->Norm_date)->format('Y-m-d') : '' }}" aria-label="Norm date for {{ $item->CU }}"></td>
                 <td><input form="masterplan-row-{{ $item->id }}" type="date" name="fabric_issue_date" class="form-control form-control-sm warehouse-inline-input masterplan-inline-input" value="{{ $item->fabric_issue_date ? \Carbon\Carbon::parse($item->fabric_issue_date)->format('Y-m-d') : '' }}" aria-label="Fabric issue date for {{ $item->CU }}"></td>
                 <td><input form="masterplan-row-{{ $item->id }}" type="date" name="trims_issue_date" class="form-control form-control-sm warehouse-inline-input masterplan-inline-input" value="{{ $item->trims_issue_date ? \Carbon\Carbon::parse($item->trims_issue_date)->format('Y-m-d') : '' }}" aria-label="Trims issue date for {{ $item->CU }}"></td><td>{{ $item->lt }}</td>
@@ -714,7 +727,7 @@ $hideMidCols = $isAccountant;
             </tr>
             @endforeach
         @empty
-            <tr><td colspan="17" class="text-center">No data</td></tr>
+            <tr><td colspan="18" class="text-center">No data</td></tr>
         @endforelse
         </tbody>
     </table>
@@ -736,6 +749,7 @@ $hideMidCols = $isAccountant;
             <th scope="col" class="col-qty col-gap-right sticky-col sticky-5">Qty_dis</th>
             <th scope="col" class="col-date col-date-sticky sticky-col sticky-6">Require_date</th>
             <th scope="col" class="col-date col-date-sticky sticky-col sticky-7">Confirm_date</th>
+            <th scope="col" class="col-date">Cutoff Time</th>
             @unless($hideMidCols)
             <th scope="col" class="col-date">Norm_date</th>
             @endunless
@@ -798,7 +812,7 @@ $hideMidCols = $isAccountant;
             return strtoupper((string) ($item->LineCate ?? 'SUBCON')) !== 'GSV';
         })->sum('Qty_dis');
         $actionCols = $canEditFabric ? 1 : 0;
-        $tableColspan = ($canManage ? 28 : ($isPpic ? 26 : 20 + $actionCols - ($hidePpicCols ? 6 : 0) - ($hidePpicExecShipCols ? 2 : 0))) + 2 + ($hideMidCols ? 0 : 1);
+        $tableColspan = ($canManage ? 28 : ($isPpic ? 26 : 20 + $actionCols - ($hidePpicCols ? 6 : 0) - ($hidePpicExecShipCols ? 2 : 0))) + 3 + ($hideMidCols ? 0 : 1);
         @endphp
 
         @foreach($grouped as $line => $items)
@@ -835,11 +849,11 @@ $hideMidCols = $isAccountant;
                 @if($canManage)
                 <select form="{{ $inlineFormId }}" name="highlight_color" class="form-select form-select-sm masterplan-inline-input" aria-label="Highlight {{ $item->CU }}">
                     <option value="" @selected(empty($item->highlight_color))>Không đánh dấu</option>
-                    <option value="yellow" @selected(($item->highlight_color ?? '') === 'yellow')>Đang làm (vàng)</option>
-                    <option value="green" @selected(($item->highlight_color ?? '') === 'green')>Hoàn thành (xanh)</option>
+                    <option value="yellow" @selected(($item->highlight_color ?? '') === 'yellow')>Đang làm</option>
+                    <option value="green" @selected(($item->highlight_color ?? '') === 'green')>Hoàn thành</option>
                 </select>
                 @else
-                {{ ($item->highlight_color ?? '') === 'yellow' ? 'Đang làm (vàng)' : (($item->highlight_color ?? '') === 'green' ? 'Hoàn thành (xanh)' : '') }}
+                {{ ($item->highlight_color ?? '') === 'yellow' ? 'Đang làm' : (($item->highlight_color ?? '') === 'green' ? 'Hoàn thành' : '') }}
                 @endif
             </td>
             @if($canManage)<td><input type="checkbox" class="masterplan-row-select" value="{{ $item->id }}" aria-label="Select {{ $item->CU }}"></td>@endif
@@ -877,6 +891,13 @@ $hideMidCols = $isAccountant;
             <td class="col-date col-date-sticky sticky-col sticky-7">
                 @if($canManage)<input form="{{ $inlineFormId }}" type="date" name="Confirm_date" class="form-control form-control-sm masterplan-inline-input" value="{{ $item->Confirm_date ? \Carbon\Carbon::parse($item->Confirm_date)->format('Y-m-d') : '' }}" aria-label="Confirm date for {{ $item->CU }}">
                 @else{{ $item->Confirm_date ?? '' }}@endif
+            </td>
+            <td class="col-date">
+                @if($canManage)
+                <input form="{{ $inlineFormId }}" type="datetime-local" name="cutoff_time" class="form-control form-control-sm masterplan-inline-input" value="{{ $item->cutoff_time ? \Carbon\Carbon::parse($item->cutoff_time)->format('Y-m-d\\TH:i') : '' }}" aria-label="Cutoff time for {{ $item->CU }}">
+                @else
+                {{ $item->cutoff_time ? \Carbon\Carbon::parse($item->cutoff_time)->format('H d/m/Y') : '' }}
+                @endif
             </td>
             @unless($hideMidCols)
             <td>@if($canManage)<input form="{{ $inlineFormId }}" type="date" name="Norm_date" class="form-control form-control-sm masterplan-inline-input" value="{{ $item->Norm_date ? \Carbon\Carbon::parse($item->Norm_date)->format('Y-m-d') : '' }}" aria-label="Norm date for {{ $item->CU }}">@else{{ $item->Norm_date ?? '' }}@endif</td>
@@ -1037,7 +1058,7 @@ $hideMidCols = $isAccountant;
         @endif
         @else
         <tr>
-            <td colspan="{{ ($canManage ? 28 : ($isPpic ? 26 : 20 + ($canEditFabric ? 1 : 0) - ($hidePpicCols ? 6 : 0) - ($hidePpicExecShipCols ? 2 : 0))) + 2 + ($hideMidCols ? 0 : 1) }}" class="text-center">No data</td>
+            <td colspan="{{ ($canManage ? 28 : ($isPpic ? 26 : 20 + ($canEditFabric ? 1 : 0) - ($hidePpicCols ? 6 : 0) - ($hidePpicExecShipCols ? 2 : 0))) + 3 + ($hideMidCols ? 0 : 1) }}" class="text-center">No data</td>
         </tr>
         @endif
     </tbody>

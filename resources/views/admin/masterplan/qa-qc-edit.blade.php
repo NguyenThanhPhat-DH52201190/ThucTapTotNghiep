@@ -22,6 +22,11 @@
                     <div class="col-md-3"><label class="form-label">PO</label><input class="form-control" value="{{ $plan->PO }}" readonly></div>
                     <div class="col-md-3"><label class="form-label">Order Quantity</label><input class="form-control" value="{{ $plan->Order_Qty }}" readonly></div>
                     <div class="col-md-3"><label class="form-label">Confirmed Date</label><input class="form-control" value="{{ $plan->Confirm_date }}" readonly></div>
+                    <div class="col-md-3">
+                        <label for="cutoff_time" class="form-label">Cutoff Time</label>
+                        <input type="datetime-local" id="cutoff_time" name="cutoff_time" class="form-control @error('cutoff_time') is-invalid @enderror" value="{{ old('cutoff_time', $plan->cutoff_time ? \Carbon\Carbon::parse($plan->cutoff_time)->format('Y-m-d\\TH:i') : '') }}">
+                        @error('cutoff_time')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                    </div>
                     <div class="col-md-3"><label class="form-label">Warehouse Date</label><input class="form-control" value="{{ $plan->inWHDate }}" readonly></div>
                     <div class="col-md-3">
                         <label for="third_party_inspection" class="form-label">Third-Party Inspection</label>

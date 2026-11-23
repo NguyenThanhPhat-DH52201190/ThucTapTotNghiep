@@ -143,7 +143,7 @@ class OCSController extends Controller
             ->select('ocs.*', 'bom_headers.style_no as bom_style', 'bom_headers.version as bom_version',
                 'bom_headers.bom_kind', 'bom_headers.mapping_status')
             ->selectRaw(\App\Services\CustomerStyleService::imageSql('ocs', 'SNo').' as image_path')
-            ->orderBy('ocs.CS', 'asc')
+            ->orderBy('ocs.CS', 'desc')
             ->get();
     }
 

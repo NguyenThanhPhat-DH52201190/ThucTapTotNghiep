@@ -365,7 +365,7 @@
                 Finance & Costing
             </a>@endif
             @endif
-            @if(in_array($role, ['warehouse', 'ie', 'prod', 'development', 'qa_qc'], true))
+            @if(in_array($role, ['warehouse', 'ie', 'prod', 'development'], true))
             <a href="{{ route('admin.subcon-contracts.index') }}" class="d-flex align-items-center gap-2 mb-1 {{ request()->routeIs('admin.subcon-contracts.index') ? 'active' : '' }}">
                 <i class="bi bi-file-earmark-text"></i> Subcon Contract
             </a>

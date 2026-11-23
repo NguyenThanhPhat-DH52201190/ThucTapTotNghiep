@@ -407,18 +407,8 @@ $hideMidCols = $isAccountant;
         font-weight: 500;
     }
 
-    .masterplan-table tr.masterplan-row-red > td {
-        background-color: #f8d7da !important;
-    }
-
-    .masterplan-table tr.masterplan-row-red > td.line-color-cell {
-        color: #7f1d1d !important;
-    }
-
-    .masterplan-row-highlight-toggle {
-        line-height: 1;
-        vertical-align: middle;
-    }
+    .masterplan-table tr.masterplan-highlight-yellow > td { background-color: #fff3cd !important; }
+    .masterplan-table tr.masterplan-highlight-green > td { background-color: #d1e7dd !important; }
 
     #warehouseMasterplanTable th,
     #warehouseMasterplanTable td {
@@ -636,6 +626,7 @@ $hideMidCols = $isAccountant;
     <table class="table masterplan-table {{ $isAccountant ? 'masterplan-accountant-table' : '' }}">
         <thead>
             <tr>
+                <th scope="col">Highlight</th>
                 <th scope="col" class="col-code sticky-col sticky-1">CU</th>
                 <th scope="col" class="col-line sticky-col sticky-2">Line</th>
                 <th scope="col" class="col-style sticky-col sticky-3">Style</th>
@@ -656,10 +647,11 @@ $hideMidCols = $isAccountant;
         <tbody>
             @forelse($qaQcGroups as $month => $items)
             <tr class="table-warning">
-                <th colspan="{{ $isQaQc ? 10 : 9 }}" class="text-start">{{ $month === 'undated' ? 'Chưa có Confirmed Date' : 'Tháng ' . substr($month, 5, 2) . '/' . substr($month, 0, 4) }}</th>
+                <th colspan="{{ $isQaQc ? 11 : 10 }}" class="text-start">{{ $month === 'undated' ? 'Chưa có Confirmed Date' : 'Tháng ' . substr($month, 5, 2) . '/' . substr($month, 0, 4) }}</th>
             </tr>
             @foreach($items as $item)
-            <tr class="{{ !empty($item->is_manually_highlighted) ? 'masterplan-row-red' : '' }}">
+            <tr class="{{ ($item->highlight_color ?? '') === 'yellow' ? 'masterplan-highlight-yellow' : (($item->highlight_color ?? '') === 'green' ? 'masterplan-highlight-green' : '') }}">
+                <td>{{ ($item->highlight_color ?? '') === 'yellow' ? 'Đang làm (vàng)' : (($item->highlight_color ?? '') === 'green' ? 'Hoàn thành (xanh)' : '') }}</td>
                 <td class="col-code sticky-col sticky-1">{{ $item->CU }}</td>
                 <td class="col-line sticky-col sticky-2 line-color-cell" data-line-color="{{ $item->LineColor ?? '#808080' }}">{{ $item->Line }}</td>
                 <td class="col-style sticky-col sticky-3">{{ $item->Style }}</td>
@@ -682,7 +674,7 @@ $hideMidCols = $isAccountant;
             </tr>
             @endforeach
             @empty
-            <tr><td colspan="{{ $isQaQc ? 10 : 9 }}" class="text-center">No data</td></tr>
+            <tr><td colspan="{{ $isQaQc ? 11 : 10 }}" class="text-center">No data</td></tr>
             @endforelse
         </tbody>
     </table>
@@ -696,7 +688,7 @@ $hideMidCols = $isAccountant;
     <div class="table-responsive masterplan-scroll warehouse-masterplan-scroll">
     <table id="warehouseMasterplanTable" class="table table-hover align-middle mb-0 masterplan-table">
         <thead class="table-light"><tr>
-            <th>CU</th><th>Line</th><th>Style</th><th>PO</th><th>Order Qty</th><th>Qty Dis</th>
+            <th>Highlight</th><th>CU</th><th>Line</th><th>Style</th><th>PO</th><th>Order Qty</th><th>Qty Dis</th>
             <th>Confirm Date</th><th>Norm Date</th><th>Fabric Issue Date</th><th>Trims Issue Date</th>
             <th>LT</th><th>FirstOPT</th><th>Finish_SEW</th><th>EX_Fact</th><th>Notes</th><th>Action</th>
         </tr></thead>
@@ -704,10 +696,11 @@ $hideMidCols = $isAccountant;
         @php $warehouseLineGroups = collect($plan)->groupBy('Line'); @endphp
         @forelse($warehouseLineGroups as $line => $lineItems)
             <tr class="table-secondary fw-bold">
-                <td colspan="16" class="text-start">Line: {{ $line ?: 'Unassigned' }}</td>
+                <td colspan="17" class="text-start">Line: {{ $line ?: 'Unassigned' }}</td>
             </tr>
             @foreach($lineItems as $item)
-            <tr class="{{ !empty($item->is_manually_highlighted) ? 'masterplan-row-red' : '' }}">
+            <tr class="{{ ($item->highlight_color ?? '') === 'yellow' ? 'masterplan-highlight-yellow' : (($item->highlight_color ?? '') === 'green' ? 'masterplan-highlight-green' : '') }}">
+                <td>{{ ($item->highlight_color ?? '') === 'yellow' ? 'Đang làm (vàng)' : (($item->highlight_color ?? '') === 'green' ? 'Hoàn thành (xanh)' : '') }}</td>
                 <td>{{ $item->CU }}</td><td class="line-color-cell" data-line-color="{{ preg_match('/^#(?:[A-Fa-f0-9]{3}){1,2}$/', (string) $item->LineColor) ? $item->LineColor : '#808080' }}" style="background-color: {{ preg_match('/^#(?:[A-Fa-f0-9]{3}){1,2}$/', (string) $item->LineColor) ? $item->LineColor : '#808080' }}">{{ $item->Line }}</td><td>{{ $item->Style }}</td><td>{{ $item->PO }}</td>
                 <td>{{ $item->Order_Qty }}</td><td>{{ $item->Qty_dis }}</td><td>{{ $item->Confirm_date }}</td>
                 <td><input form="masterplan-row-{{ $item->id }}" type="date" name="Norm_date" class="form-control form-control-sm warehouse-inline-input masterplan-inline-input" value="{{ $item->Norm_date ? \Carbon\Carbon::parse($item->Norm_date)->format('Y-m-d') : '' }}" aria-label="Norm date for {{ $item->CU }}"></td>
@@ -721,7 +714,7 @@ $hideMidCols = $isAccountant;
             </tr>
             @endforeach
         @empty
-            <tr><td colspan="16" class="text-center">No data</td></tr>
+            <tr><td colspan="17" class="text-center">No data</td></tr>
         @endforelse
         </tbody>
     </table>
@@ -732,6 +725,7 @@ $hideMidCols = $isAccountant;
 <table class="table masterplan-table">
     <thead>
         <tr>
+            <th scope="col">Highlight</th>
             @if($canManage)<th scope="col" style="min-width:48px"><input type="checkbox" id="selectAllMasterplan" aria-label="Select all rows"></th>@endif
             <th scope="col" class="col-code sticky-col sticky-1">CU</th>
             <th scope="col" class="col-line sticky-col sticky-2">Line</th>
@@ -804,7 +798,7 @@ $hideMidCols = $isAccountant;
             return strtoupper((string) ($item->LineCate ?? 'SUBCON')) !== 'GSV';
         })->sum('Qty_dis');
         $actionCols = $canEditFabric ? 1 : 0;
-        $tableColspan = ($canManage ? 28 : ($isPpic ? 26 : 20 + $actionCols - ($hidePpicCols ? 6 : 0) - ($hidePpicExecShipCols ? 2 : 0))) + 1 + ($hideMidCols ? 0 : 1);
+        $tableColspan = ($canManage ? 28 : ($isPpic ? 26 : 20 + $actionCols - ($hidePpicCols ? 6 : 0) - ($hidePpicExecShipCols ? 2 : 0))) + 2 + ($hideMidCols ? 0 : 1);
         @endphp
 
         @foreach($grouped as $line => $items)
@@ -832,23 +826,26 @@ $hideMidCols = $isAccountant;
         @endif
 
         @foreach($lineItems as $index => $item)
-        <tr class="{{ !empty($item->is_manually_highlighted) ? 'masterplan-row-red' : '' }}">
+        <tr class="{{ ($item->highlight_color ?? '') === 'yellow' ? 'masterplan-highlight-yellow' : (($item->highlight_color ?? '') === 'green' ? 'masterplan-highlight-green' : '') }}">
             @php
                 $inlineFormId = 'masterplan-row-' . $item->id;
                 $inlineLineColor = preg_match('/^#(?:[A-Fa-f0-9]{3}){1,2}$/', (string) ($item->LineColor ?? '')) ? $item->LineColor : '#808080';
             @endphp
+            <td>
+                @if($canManage)
+                <select form="{{ $inlineFormId }}" name="highlight_color" class="form-select form-select-sm masterplan-inline-input" aria-label="Highlight {{ $item->CU }}">
+                    <option value="" @selected(empty($item->highlight_color))>Không đánh dấu</option>
+                    <option value="yellow" @selected(($item->highlight_color ?? '') === 'yellow')>Đang làm (vàng)</option>
+                    <option value="green" @selected(($item->highlight_color ?? '') === 'green')>Hoàn thành (xanh)</option>
+                </select>
+                @else
+                {{ ($item->highlight_color ?? '') === 'yellow' ? 'Đang làm (vàng)' : (($item->highlight_color ?? '') === 'green' ? 'Hoàn thành (xanh)' : '') }}
+                @endif
+            </td>
             @if($canManage)<td><input type="checkbox" class="masterplan-row-select" value="{{ $item->id }}" aria-label="Select {{ $item->CU }}"></td>@endif
             <td class="col-code sticky-col sticky-1">
                 <div class="d-flex align-items-center justify-content-between gap-1">
                 @include('admin.partials.image-trigger', ['imageUrl' => !empty($item->ocs_image_path) ? route('masterplan.ocs-image', $item->image_ocs_id, false) : null, 'imageLabel' => $item->CU])
-                @if($canManage)
-                <form method="POST" action="{{ route('masterplan.highlight.toggle', ['id' => $item->id] + request()->query()) }}" class="d-inline-flex m-0">
-                    @csrf
-                    <button type="submit" class="btn btn-sm p-0 border-0 bg-transparent masterplan-row-highlight-toggle" title="{{ !empty($item->is_manually_highlighted) ? 'Remove red highlight' : 'Mark row red' }}" aria-label="{{ !empty($item->is_manually_highlighted) ? 'Remove red highlight for ' . $item->CU : 'Mark row red for ' . $item->CU }}">
-                        <i class="bi {{ !empty($item->is_manually_highlighted) ? 'bi-circle-fill text-danger' : 'bi-circle text-secondary' }}"></i>
-                    </button>
-                </form>
-                @endif
                 </div>
                 @if($canManage || $isPpic)
                 <form id="{{ $inlineFormId }}" class="d-none" onsubmit="return false">
@@ -1040,7 +1037,7 @@ $hideMidCols = $isAccountant;
         @endif
         @else
         <tr>
-            <td colspan="{{ ($canManage ? 28 : ($isPpic ? 26 : 20 + ($canEditFabric ? 1 : 0) - ($hidePpicCols ? 6 : 0) - ($hidePpicExecShipCols ? 2 : 0))) + 1 + ($hideMidCols ? 0 : 1) }}" class="text-center">No data</td>
+            <td colspan="{{ ($canManage ? 28 : ($isPpic ? 26 : 20 + ($canEditFabric ? 1 : 0) - ($hidePpicCols ? 6 : 0) - ($hidePpicExecShipCols ? 2 : 0))) + 2 + ($hideMidCols ? 0 : 1) }}" class="text-center">No data</td>
         </tr>
         @endif
     </tbody>

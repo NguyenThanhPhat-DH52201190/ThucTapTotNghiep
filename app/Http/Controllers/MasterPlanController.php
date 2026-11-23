@@ -118,6 +118,15 @@ class MasterPlanController extends Controller
                     return $rankA <=> $rankB;
                 }
 
+                if ($lineA === $lineB) {
+                    $hasDateA = filled($a->FirstOPT ?? null);
+                    $hasDateB = filled($b->FirstOPT ?? null);
+                    if ($hasDateA !== $hasDateB) return $hasDateA ? -1 : 1;
+                    $dateCompare = strcmp((string) ($a->FirstOPT ?? ''), (string) ($b->FirstOPT ?? ''));
+                    if ($dateCompare !== 0) return $dateCompare;
+                    return ((int) ($a->id ?? 0)) <=> ((int) ($b->id ?? 0));
+                }
+
                 $dateCompare = strcmp((string) ($a->FirstOPT ?? ''), (string) ($b->FirstOPT ?? ''));
                 if ($dateCompare !== 0) {
                     return $dateCompare;
@@ -239,21 +248,6 @@ class MasterPlanController extends Controller
         }
 
         return view('admin.masterplan.masterplan', compact('plan', 'lineOptions'));
-    }
-
-    public function toggleRedHighlight(Request $request, string $id)
-    {
-        abort_unless($request->user()?->role === 'admin', 403);
-
-        $plan = DB::table('mtp')->select('is_manually_highlighted')->where('id', $id)->first();
-        abort_unless($plan, 404);
-
-        DB::table('mtp')->where('id', $id)->update([
-            'is_manually_highlighted' => !(bool) $plan->is_manually_highlighted,
-            'updated_at' => now(),
-        ]);
-
-        return back();
     }
 
     public function confirmDate(Request $request)
@@ -630,6 +624,7 @@ class MasterPlanController extends Controller
             'rows.*.id' => 'required|integer|distinct|exists:mtp,id',
             'rows.*.Line' => 'required|string|max:100',
             'rows.*.LineColor' => ['required', 'regex:/^#(?:[A-Fa-f0-9]{3}){1,2}$/'],
+            'rows.*.highlight_color' => 'nullable|in:yellow,green',
             'rows.*.Qty_dis' => 'nullable|integer|min:0',
             'rows.*.mps_status' => 'nullable|in:planned,in_production,completed,on_hold',
             'rows.*.mps_priority' => 'nullable|in:low,medium,high,urgent',
@@ -688,6 +683,7 @@ class MasterPlanController extends Controller
                 $updates = [
                     'Line' => $row['Line'],
                     'LineColor' => $row['LineColor'],
+                    'highlight_color' => $row['highlight_color'] ?? null,
                     'Qty_dis' => $this->nullableInteger($row['Qty_dis'] ?? null),
                     'mps_status' => $row['mps_status'] ?? 'planned',
                     'mps_priority' => $row['mps_priority'] ?? 'medium',

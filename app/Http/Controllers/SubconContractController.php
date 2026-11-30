@@ -28,21 +28,24 @@ class SubconContractController extends Controller
             ->join('colors', function ($join) {
                 $join->on('mtp.Line', '=', 'colors.name')->where('colors.cate', '=', 'Subcon')->where('colors.is_active', '=', 1);
             })
-            ->leftJoin('ocs', 'mtp.CU', '=', 'ocs.CS')
             ->leftJoin('subcon_contracts', 'mtp.id', '=', 'subcon_contracts.mtp_id')
+            ->leftJoin('ocs', function ($join) {
+                $join->on('ocs.CS', '=', DB::raw("COALESCE(NULLIF(subcon_contracts.contract_cs_no, ''), mtp.CU)"));
+            })
             ->when($request->filled('line'), fn ($q) => $q->where('mtp.Line', $request->input('line')))
             ->when($request->filled('search'), function ($q) use ($request) {
                 $search = trim($request->input('search'));
                 $q->where(function ($query) use ($search) {
-                    $query->where('mtp.CU', 'like', "%{$search}%")
+                    $query->whereRaw("COALESCE(NULLIF(subcon_contracts.contract_cs_no, ''), mtp.CU) LIKE ?", ["%{$search}%"])
                         ->orWhere('ocs.SNo', 'like', "%{$search}%")
                         ->orWhere('ocs.ONum', 'like', "%{$search}%")
-                        ->orWhere('ocs.Customer', 'like', "%{$search}%");
+                        ->orWhere('ocs.Customer', 'like', "%{$search}%")
+                        ->orWhere('subcon_contracts.contract_no', 'like', "%{$search}%");
                 });
             })
             // Keep the source plan id distinct from subcon_contracts.mtp_id. The
             // left-joined table's mtp_id is NULL for rows not saved yet.
-            ->select('mtp.id as masterplan_id', 'mtp.CU', 'mtp.Line', 'mtp.LineColor as line_color', 'mtp.Qty_dis', 'mtp.Norm_date', 'mtp.fabric_issue_date', 'mtp.SoTK as masterplan_sotk', 'mtp.ShipDate2 as masterplan_ship_date',
+            ->select('mtp.id as masterplan_id', DB::raw("COALESCE(NULLIF(subcon_contracts.contract_cs_no, ''), mtp.CU) as CU"), 'mtp.Line', 'mtp.LineColor as line_color', 'mtp.Qty_dis', 'mtp.Norm_date', 'mtp.fabric_issue_date', 'mtp.SoTK as masterplan_sotk', 'mtp.ShipDate2 as masterplan_ship_date',
                 'ocs.SNo as style', 'ocs.ONum as po', 'ocs.Customer as customer', 'ocs.Color as garment_color',
                 'subcon_contracts.*')
             ->orderByRaw("CASE WHEN subcon_contracts.out_date IS NULL THEN 0 WHEN subcon_contracts.truck_plate IS NULL OR TRIM(subcon_contracts.truck_plate) = '' THEN 1 ELSE 2 END")
@@ -57,19 +60,22 @@ class SubconContractController extends Controller
             ->join('colors', function ($join) {
                 $join->on('mtp.Line', '=', 'colors.name')->where('colors.cate', '=', 'Subcon')->where('colors.is_active', '=', 1);
             })
-            ->leftJoin('ocs', 'mtp.CU', '=', 'ocs.CS')
             ->leftJoin('subcon_contracts', 'mtp.id', '=', 'subcon_contracts.mtp_id')
+            ->leftJoin('ocs', function ($join) {
+                $join->on('ocs.CS', '=', DB::raw("COALESCE(NULLIF(subcon_contracts.contract_cs_no, ''), mtp.CU)"));
+            })
             ->when($request->filled('line'), fn ($q) => $q->where('mtp.Line', $request->input('line')))
             ->when($request->filled('search'), function ($q) use ($request) {
                 $search = trim($request->input('search'));
                 $q->where(function ($query) use ($search) {
-                    $query->where('mtp.CU', 'like', "%{$search}%")
+                    $query->whereRaw("COALESCE(NULLIF(subcon_contracts.contract_cs_no, ''), mtp.CU) LIKE ?", ["%{$search}%"])
                         ->orWhere('ocs.SNo', 'like', "%{$search}%")
                         ->orWhere('ocs.ONum', 'like', "%{$search}%")
-                        ->orWhere('ocs.Customer', 'like', "%{$search}%");
+                        ->orWhere('ocs.Customer', 'like', "%{$search}%")
+                        ->orWhere('subcon_contracts.contract_no', 'like', "%{$search}%");
                 });
             })
-            ->select('mtp.Line as subcon_line', 'mtp.CU as cs_no', 'ocs.SNo as style', 'ocs.ONum as po', 'ocs.Customer as customer',
+            ->select('mtp.Line as subcon_line', DB::raw("COALESCE(NULLIF(subcon_contracts.contract_cs_no, ''), mtp.CU) as cs_no"), 'ocs.SNo as style', 'ocs.ONum as po', 'ocs.Customer as customer',
                 'mtp.Qty_dis as qty', 'mtp.SoTK as masterplan_sotk', 'mtp.ShipDate2 as masterplan_ship_date', 'subcon_contracts.*')
             ->orderBy('mtp.Line')->orderBy('mtp.CU')->get();
         $columns = [
@@ -131,10 +137,14 @@ class SubconContractController extends Controller
         ];
         $rules = $this->editableRulesForRole($request, $rules);
         $data = $request->validate($rules);
-        $existing = DB::table('subcon_contracts')->where('mtp_id', $mtpId)->exists();
+        $existing = DB::table('subcon_contracts')->where('mtp_id', $mtpId)->first(['contract_cs_no']);
         $data['updated_at'] = now();
-        if ($existing) DB::table('subcon_contracts')->where('mtp_id', $mtpId)->update($data);
-        else DB::table('subcon_contracts')->insert($data + ['mtp_id' => $mtpId, 'created_at' => now()]);
+        if ($existing) {
+            if (!$existing->contract_cs_no) $data['contract_cs_no'] = $plan->CU;
+            DB::table('subcon_contracts')->where('mtp_id', $mtpId)->update($data);
+        } else {
+            DB::table('subcon_contracts')->insert($data + ['mtp_id' => $mtpId, 'contract_cs_no' => $plan->CU, 'created_at' => now()]);
+        }
 
         return redirect()->route('admin.subcon-contracts.index', $request->only('line', 'search'))->with('success', 'Subcon Contract row saved.');
     }
@@ -162,14 +172,21 @@ class SubconContractController extends Controller
             $validated[$mtpId] = Validator::make($row, $rules)->validate();
             $plan = DB::table('mtp')->where('id', $mtpId)->first();
             abort_unless($plan && DB::table('colors')->where('name', $plan->Line)->where('cate', 'Subcon')->where('is_active', 1)->exists(), 404);
+            $validated[$mtpId]['_contract_cs_no'] = $plan->CU;
         }
 
         DB::transaction(function () use ($validated) {
             foreach ($validated as $mtpId => $data) {
-                $existing = DB::table('subcon_contracts')->where('mtp_id', $mtpId)->exists();
+                $contractCsNo = $data['_contract_cs_no'];
+                unset($data['_contract_cs_no']);
+                $existing = DB::table('subcon_contracts')->where('mtp_id', $mtpId)->first(['contract_cs_no']);
                 $data['updated_at'] = now();
-                if ($existing) DB::table('subcon_contracts')->where('mtp_id', $mtpId)->update($data);
-                else DB::table('subcon_contracts')->insert($data + ['mtp_id' => $mtpId, 'created_at' => now()]);
+                if ($existing) {
+                    if (!$existing->contract_cs_no) $data['contract_cs_no'] = $contractCsNo;
+                    DB::table('subcon_contracts')->where('mtp_id', $mtpId)->update($data);
+                } else {
+                    DB::table('subcon_contracts')->insert($data + ['mtp_id' => $mtpId, 'contract_cs_no' => $contractCsNo, 'created_at' => now()]);
+                }
             }
         });
 

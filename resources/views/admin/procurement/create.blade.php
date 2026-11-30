@@ -52,12 +52,13 @@
                         <select name="currency" id="poCurrency" class="form-select" required>
                             <option value="USD" @selected(old('currency', $po->currency ?? 'USD') === 'USD')>USD</option>
                             <option value="VND" @selected(old('currency', $po->currency ?? 'USD') === 'VND')>VND</option>
+                            <option value="EUR" @selected(old('currency', $po->currency ?? 'USD') === 'EUR')>EUR</option>
                         </select>
                     </div>
                     <div class="col-md-2">
                         <label class="form-label">Exchange Rate</label>
                         <input type="number" name="exchange_rate" id="exchangeRate" class="form-control @error('exchange_rate') is-invalid @enderror" min="0.000001" step="0.000001" value="{{ old('exchange_rate', $po->exchange_rate ?? '') }}" required>
-                        <div class="form-text">Enter the exchange rate for this PO.</div>
+                        <div class="form-text" id="exchangeRateHint">For VND: VND per USD. For EUR: USD per EUR. USD: 1.</div>
                         @error('exchange_rate')<div class="invalid-feedback">{{ $message }}</div>@enderror
                     </div>
                     <div class="col-md-2">
@@ -317,6 +318,10 @@ if (initialItems.length) initialItems.forEach(addRow); else addRow();
 const initialSurcharges = @json($initialSurcharges);
 initialSurcharges.forEach(addSurchargeRow);
 document.getElementById('poCurrency')?.addEventListener('change', calcTotal);
+document.getElementById('poCurrency')?.addEventListener('change', function () {
+    const hint = document.getElementById('exchangeRateHint');
+    if (hint) hint.textContent = this.value === 'VND' ? 'Enter VND per USD.' : (this.value === 'EUR' ? 'Enter USD per EUR.' : 'USD: 1.');
+});
 document.getElementById('exchangeRate')?.addEventListener('input', calcTotal);
 document.getElementById('vatPercent')?.addEventListener('input', calcTotal);
 document.querySelectorAll('.price, .qty').forEach(input => input.addEventListener('input', calcTotal));

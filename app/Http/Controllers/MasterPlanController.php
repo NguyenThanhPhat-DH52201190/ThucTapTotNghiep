@@ -1015,6 +1015,14 @@ class MasterPlanController extends Controller
         }
 
         try {
+            $currentCu = DB::table('mtp')->where('id', $id)->value('CU');
+            if ((string) $currentCu !== (string) $request->CU) {
+                DB::table('subcon_contracts')->where('mtp_id', $id)->whereNull('contract_cs_no')->update([
+                    'contract_cs_no' => $currentCu,
+                    'updated_at' => now(),
+                ]);
+            }
+
             DB::table('mtp')->where('id', $id)->update([
                 'CU' => $request->CU,
                 'Line' => $request->Line,

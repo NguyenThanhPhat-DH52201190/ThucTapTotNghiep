@@ -35,11 +35,11 @@
                         <button class="btn btn-sm btn-danger"><i class="bi bi-trash"></i> Delete</button>
                     </form>
                 @endif
-                @if($canTrackPo && $po->status !== 'received' && $po->status !== 'cancelled')
-                    @if(in_array($po->status, ['confirmed', 'partial']))
-                        <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#receiveModal">Receive goods</button>
-                    @endif
-                    @if(!in_array($po->status, ['confirmed', 'partial', 'closed']))
+                @if($canTrackPo && in_array($po->status, ['confirmed', 'partial', 'received'], true))
+                    <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#receiveModal">Receive goods</button>
+                @endif
+                @if($canTrackPo && !in_array($po->status, ['received', 'cancelled', 'closed'], true))
+                    @if(!in_array($po->status, ['confirmed', 'partial']))
                     <form method="POST" action="{{ route('admin.procurement.status', $po->id) }}" class="d-inline">
                         @csrf @method('PATCH')
                         <select name="status" class="form-select form-select-sm" onchange="this.form.submit()" style="width:auto">
@@ -196,7 +196,7 @@
     #receipt-history .receipt-history-table th:nth-child(8), #receipt-history .receipt-history-table td:nth-child(8) { min-width: 220px; }
 </style>
 
-@if($canTrackPo && in_array($po->status, ['confirmed', 'partial']))
+@if($canTrackPo && in_array($po->status, ['confirmed', 'partial', 'received'], true))
 <style>
     #receiveModal .modal-dialog { max-width: min(96vw, 1600px); }
     #receiveModal .receipt-lines { overflow-x: auto; }
@@ -238,8 +238,7 @@
         </div>
         <div class="receipt-lines"><table class="table table-sm align-middle"><thead><tr><th>Material</th><th>Remaining</th><th>Color</th><th>Size</th><th>Lot No</th><th>Roll No</th><th>Customs material code</th><th>Customs unit price</th><th>Receive qty</th><th></th></tr></thead><tbody id="receiptRows">
         @foreach($items as $item)
-            @if($item->quantity > $item->received_qty)
-            <tr data-po-item="{{ $item->id }}">
+            <tr data-po-item="{{ $item->id }}" data-material-code="{{ $item->material_code }}">
                 <td>{{ $item->material_code }} - {{ $item->material_name }}<input type="hidden" data-field="po_item_id" value="{{ $item->id }}"></td>
                 <td>{{ number_format($item->quantity - $item->received_qty, 0) }}</td>
                 <td><input class="form-control" style="min-width:100px" value="{{ $item->default_material_color }}" readonly aria-label="Material color"></td>
@@ -251,9 +250,9 @@
                 <td><input data-field="quantity" type="number" step="0.0001" min="0.0001" class="form-control" style="min-width:110px" required></td>
                 <td><div class="d-flex gap-1"><button type="button" class="btn btn-sm btn-outline-primary add-receipt-row">Add</button><button type="button" class="btn btn-sm btn-outline-danger remove-receipt-row" aria-label="Remove receipt row">×</button></div></td>
             </tr>
-            @endif
         @endforeach
         </tbody></table></div>
+        <div class="form-text mb-2">Customs material code and unit price are shared by all receipt rows for the same material code.</div>
         <div id="receiptRowError" class="text-danger small mb-2" role="alert"></div><label class="form-label">Notes</label><textarea name="notes" class="form-control"></textarea>
     </div><div class="modal-footer"><button class="btn btn-primary">Post receipt</button></div>
 </form></div></div>
@@ -318,11 +317,21 @@ document.addEventListener('DOMContentLoaded', function () {
     function renumber() {
         [...rows.children].forEach((row, index) => row.querySelectorAll('[data-field]').forEach(input => input.name = `items[${index}][${input.dataset.field}]`));
     }
+    rows.addEventListener('input', event => {
+        const field = event.target.dataset.field;
+        if (!['customs_material_code', 'customs_unit_price'].includes(field)) return;
+        const materialCode = event.target.closest('tr')?.dataset.materialCode;
+        if (!materialCode) return;
+        [...rows.querySelectorAll('tr[data-po-item]')].filter(row => row.dataset.materialCode === materialCode).forEach(row => {
+            const relatedInput = row.querySelector(`[data-field="${field}"]`);
+            if (relatedInput && relatedInput !== event.target) relatedInput.value = event.target.value;
+        });
+    });
     rows.addEventListener('click', event => {
         const row = event.target.closest('tr');
         if (event.target.closest('.add-receipt-row')) {
             const copy = row.cloneNode(true);
-            ['quantity', 'roll_no', 'customs_material_code', 'customs_unit_price'].forEach(field => copy.querySelector(`[data-field="${field}"]`).value = '');
+            ['quantity', 'roll_no'].forEach(field => copy.querySelector(`[data-field="${field}"]`).value = '');
             row.after(copy);
             renumber();
             copy.querySelector('[data-field="roll_no"]').focus();

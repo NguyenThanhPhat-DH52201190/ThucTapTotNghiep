@@ -62,7 +62,7 @@ class ProcurementController extends Controller
             'vendor_id' => 'required|exists:suppliers,id',
             'suggestion_ids' => 'required|array|min:1',
             'suggestion_ids.*' => 'integer|exists:mrp_suggestions,id',
-            'currency' => 'nullable|in:VND,USD',
+            'currency' => 'nullable|in:VND,USD,EUR',
             'exchange_rate' => 'nullable|numeric|decimal:0,6|gt:0',
             'vat_percent' => 'nullable|numeric|decimal:0,2|between:0,100',
         ]);
@@ -397,6 +397,23 @@ class ProcurementController extends Controller
                 $po = DB::table('purchase_orders')->where('id', $id)->lockForUpdate()->firstOrFail();
                 $before = (array) $receipt;
                 $before['items'] = DB::table('po_receipt_items')->where('po_receipt_id', $receiptId)->get()->toArray();
+                $submittedReceiptItemIds = collect($data['items'] ?? [])->pluck('id')->all();
+                $materialCodeByReceiptItem = DB::table('po_receipt_items')
+                    ->join('po_items', 'po_receipt_items.po_item_id', '=', 'po_items.id')
+                    ->where('po_receipt_items.po_receipt_id', $receiptId)->whereIn('po_receipt_items.id', $submittedReceiptItemIds)
+                    ->pluck('po_items.material_code', 'po_receipt_items.id');
+                $sharedCustomsByMaterial = [];
+                foreach ($data['items'] ?? [] as $submittedItem) {
+                    $materialCode = $materialCodeByReceiptItem[$submittedItem['id']] ?? null;
+                    if (!$materialCode) continue;
+                    $sharedCustomsByMaterial[$materialCode] ??= ['customs_material_code' => null, 'customs_unit_price' => null];
+                    if ($sharedCustomsByMaterial[$materialCode]['customs_material_code'] === null && filled($submittedItem['customs_material_code'] ?? null)) {
+                        $sharedCustomsByMaterial[$materialCode]['customs_material_code'] = $submittedItem['customs_material_code'];
+                    }
+                    if ($sharedCustomsByMaterial[$materialCode]['customs_unit_price'] === null && ($submittedItem['customs_unit_price'] ?? null) !== null && ($submittedItem['customs_unit_price'] ?? '') !== '') {
+                        $sharedCustomsByMaterial[$materialCode]['customs_unit_price'] = $submittedItem['customs_unit_price'];
+                    }
+                }
 
                 DB::table('po_receipts')->where('id', $receiptId)->update([
                     'received_date' => $data['received_date'],
@@ -414,8 +431,8 @@ class ProcurementController extends Controller
                     if (!$receiptItem) throw new \RuntimeException('A receipt item does not belong to this receipt.');
 
                     $changes = [
-                        'customs_material_code' => $item['customs_material_code'] ?? null,
-                        'customs_unit_price' => $item['customs_unit_price'] ?? null,
+                        'customs_material_code' => $sharedCustomsByMaterial[$receiptItem->material_code]['customs_material_code'] ?? null,
+                        'customs_unit_price' => $sharedCustomsByMaterial[$receiptItem->material_code]['customs_unit_price'] ?? null,
                         'updated_at' => now(),
                     ];
                     if (array_key_exists('quantity_received', $item) && $item['quantity_received'] !== null) {
@@ -430,11 +447,6 @@ class ProcurementController extends Controller
                             }
                             $poItem = DB::table('po_items')->where('id', $receiptItem->po_item_id)->lockForUpdate()->firstOrFail();
                             $receivedForPoItem = (float) DB::table('po_receipt_items')->where('po_item_id', $poItem->id)->sum('quantity_received');
-                            if ($receivedForPoItem + $difference > (float) $poItem->quantity + 0.00001) {
-                                throw \Illuminate\Validation\ValidationException::withMessages([
-                                    "items.{$item['id']}.quantity_received" => 'Corrected received quantity cannot exceed the PO item quantity.',
-                                ]);
-                            }
 
                             $material = $receiptItem->material_id
                                 ? DB::table('materials')->where('id', $receiptItem->material_id)->first()
@@ -450,10 +462,11 @@ class ProcurementController extends Controller
                             $unitCost = (float) ($sourceTransaction->unit_cost ?? $poItem->unit_price);
                             if (!$sourceTransaction) {
                                 $unitCost *= 1 + (float) ($po->vat_percent ?? 0) / 100;
-                                if (strtoupper((string) ($po->currency ?? 'USD')) === 'VND') {
+                                $poCurrency = strtoupper((string) ($po->currency ?? 'USD'));
+                                if (in_array($poCurrency, ['VND', 'EUR'], true)) {
                                     $exchangeRate = (float) ($po->exchange_rate ?? 0);
-                                    if ($exchangeRate <= 0) throw new \RuntimeException('A valid VND to USD exchange rate is required.');
-                                    $unitCost /= $exchangeRate;
+                                    if ($exchangeRate <= 0) throw new \RuntimeException('A valid exchange rate is required.');
+                                    $unitCost = $poCurrency === 'VND' ? $unitCost / $exchangeRate : $unitCost * $exchangeRate;
                                 }
                             }
                             $materialColor = $receiptItem->material_color;
@@ -701,7 +714,7 @@ class ProcurementController extends Controller
         $data = $request->validate([
             'supplier_id' => 'required|exists:suppliers,id', 'order_date' => 'required|date',
             'expected_delivery' => 'nullable|date|after_or_equal:order_date', 'notes' => 'nullable|string',
-            'currency' => 'required|in:VND,USD',
+            'currency' => 'required|in:VND,USD,EUR',
             'exchange_rate' => 'required|numeric|decimal:0,6|gt:0',
             'vat_percent' => 'nullable|numeric|decimal:0,2|between:0,100',
             'items' => 'required|array|min:1', 'items.*.po_item_id' => 'nullable|integer', 'items.*.material_code' => 'required|string|max:100',
@@ -805,11 +818,33 @@ class ProcurementController extends Controller
             'items.*.lot_roll_no' => 'nullable|string|max:100',
             'items.*.material_size' => 'required|string|max:100',
         ]);
+        $poItemIds = collect($data['items'])->pluck('po_item_id')->unique()->all();
+        $materialCodeByPoItem = DB::table('po_items')->where('po_id', $id)->whereIn('id', $poItemIds)->pluck('material_code', 'id');
+        $customsByMaterial = [];
+        foreach ($data['items'] as $entry) {
+            $materialCode = $materialCodeByPoItem[$entry['po_item_id']] ?? null;
+            if (!$materialCode) continue;
+            $customsByMaterial[$materialCode] ??= ['customs_material_code' => null, 'customs_unit_price' => null];
+            if ($customsByMaterial[$materialCode]['customs_material_code'] === null && filled($entry['customs_material_code'] ?? null)) {
+                $customsByMaterial[$materialCode]['customs_material_code'] = $entry['customs_material_code'];
+            }
+            if ($customsByMaterial[$materialCode]['customs_unit_price'] === null && ($entry['customs_unit_price'] ?? null) !== null && ($entry['customs_unit_price'] ?? '') !== '') {
+                $customsByMaterial[$materialCode]['customs_unit_price'] = $entry['customs_unit_price'];
+            }
+        }
+        foreach ($data['items'] as &$entry) {
+            $materialCode = $materialCodeByPoItem[$entry['po_item_id']] ?? null;
+            if (!$materialCode) continue;
+            $sharedCustoms = $customsByMaterial[$materialCode];
+            $entry['customs_material_code'] = $sharedCustoms['customs_material_code'];
+            $entry['customs_unit_price'] = $sharedCustoms['customs_unit_price'];
+        }
+        unset($entry);
         try {
             DB::transaction(function () use ($id, $data) {
                 $po = DB::table('purchase_orders')->whereNull('deleted_at')->where('id', $id)->lockForUpdate()->first();
-                if (!$po || !in_array($po->status, ['confirmed', 'partial'], true)) {
-                    throw new \RuntimeException('Only confirmed or partially received POs can receive goods.');
+                if (!$po || !in_array($po->status, ['confirmed', 'partial', 'received'], true)) {
+                    throw new \RuntimeException('Only confirmed, partially received, or received POs can receive goods.');
                 }
                 if (!empty($data['location_id']) && !DB::table('locations')->where('id', $data['location_id'])->where('warehouse_id', $data['warehouse_id'])->exists()) {
                     throw new \RuntimeException('The selected location does not belong to the selected warehouse.');
@@ -835,8 +870,8 @@ class ProcurementController extends Controller
     {
         $request->validate(['file' => 'required|file|mimes:xlsx,xls,csv|max:10240']);
         $po = DB::table('purchase_orders')->whereNull('deleted_at')->where('id', $id)->firstOrFail();
-        if (!in_array($po->status, ['confirmed', 'partial'], true)) {
-            return response()->json(['message' => 'Only confirmed or partially received POs can receive goods.'], 422);
+        if (!in_array($po->status, ['confirmed', 'partial', 'received'], true)) {
+            return response()->json(['message' => 'Only confirmed, partially received, or received POs can receive goods.'], 422);
         }
 
         try {
@@ -912,8 +947,8 @@ class ProcurementController extends Controller
     {
         $po = DB::table('purchase_orders')->where('id', $poId)->lockForUpdate()->first();
         $exchangeRate = (float) ($po->exchange_rate ?? 1);
-        if (strtoupper((string) ($po->currency ?? 'USD')) === 'VND' && $exchangeRate <= 0) {
-            throw new \RuntimeException('A valid VND to USD exchange rate is required before receiving this PO.');
+        if (in_array(strtoupper((string) ($po->currency ?? 'USD')), ['VND', 'EUR'], true) && $exchangeRate <= 0) {
+            throw new \RuntimeException('A valid exchange rate is required before receiving this PO.');
         }
         $vatMultiplier = 1 + (float) ($po->vat_percent ?? 0) / 100;
         $items = DB::table('po_items')->where('po_id', $poId)->lockForUpdate()->get()->keyBy('id');
@@ -921,10 +956,6 @@ class ProcurementController extends Controller
         foreach ($entries->groupBy('po_item_id') as $itemId => $rows) {
             $item = $items->get($itemId);
             if (!$item) throw new \RuntimeException('A receipt line does not belong to this PO.');
-            $newQuantity = $rows->sum(fn ($row) => (float) $row['quantity']);
-            if ((float) $item->received_qty + $newQuantity > (float) $item->quantity + 0.0001) {
-                throw new \RuntimeException("Receipt quantity exceeds the pending quantity for {$item->material_code}.");
-            }
         }
         $receiptNo = 'RCP-' . now()->format('YmdHisv') . '-' . Str::upper(Str::random(6));
         $receiptId = DB::table('po_receipts')->insertGetId([
@@ -941,11 +972,14 @@ class ProcurementController extends Controller
                 : DB::table('materials')->where('internal_code', $item->material_code)->first();
             if (!$material) throw new \RuntimeException("Material {$item->material_code} was not found in Material Master.");
             $qty = (float) $entry['quantity'];
-            // Inventory costs are stored in USD: add VAT, then convert VND using
-            // the PO rate expressed as VND per USD.
+            // Inventory costs are stored in USD. VND rates are VND per USD;
+            // EUR rates are USD per EUR.
             $unitCostUsd = (float) $item->unit_price * $vatMultiplier;
-            if (strtoupper((string) ($po->currency ?? 'USD')) === 'VND') {
+            $poCurrency = strtoupper((string) ($po->currency ?? 'USD'));
+            if ($poCurrency === 'VND') {
                 $unitCostUsd /= $exchangeRate;
+            } elseif ($poCurrency === 'EUR') {
+                $unitCostUsd *= $exchangeRate;
             }
             $lot = isset($entry['lot_no']) ? trim($entry['lot_no']) : null;
             $roll = isset($entry['roll_no']) ? trim($entry['roll_no']) : null;

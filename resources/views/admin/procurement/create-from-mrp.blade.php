@@ -40,8 +40,8 @@
                         <label class="form-label">Expected Delivery</label>
                         <input type="date" name="expected_delivery" class="form-control">
                     </div>
-                    <div class="col-md-2"><label class="form-label">PO Currency</label><select name="currency" id="poCurrency" class="form-select"><option value="USD">USD</option><option value="VND">VND</option></select></div>
-                    <div class="col-md-2"><label class="form-label">Exchange Rate</label><input type="number" name="exchange_rate" id="exchangeRate" class="form-control" min="0.000001" step="0.000001" required></div>
+                    <div class="col-md-2"><label class="form-label">PO Currency</label><select name="currency" id="poCurrency" class="form-select"><option value="USD">USD</option><option value="VND">VND</option><option value="EUR">EUR</option></select></div>
+                    <div class="col-md-2"><label class="form-label">Exchange Rate</label><input type="number" name="exchange_rate" id="exchangeRate" class="form-control" min="0.000001" step="0.000001" required><small class="text-muted" id="exchangeRateHint">VND per USD / USD per EUR / 1 for USD</small></div>
                     <div class="col-md-2"><label class="form-label">VAT (%)</label><input type="number" name="vat_percent" id="vatPercent" class="form-control" min="0" max="100" step="0.01" value="0"></div>
                     <div class="col-12">
                         <textarea name="notes" class="form-control" rows="2" placeholder="Notes...">Created from MRP: {{ $mrp->mrp_code }}</textarea>
@@ -156,6 +156,8 @@ function updateVisibility() {
 document.getElementById('supplierId').addEventListener('change', syncPricesFromSupplier);
 document.getElementById('poCurrency').addEventListener('change', () => {
     document.querySelectorAll('.currency-label').forEach(label => label.textContent = document.getElementById('poCurrency').value);
+    const currency = document.getElementById('poCurrency').value;
+    document.getElementById('exchangeRateHint').textContent = currency === 'VND' ? 'Enter VND per USD.' : (currency === 'EUR' ? 'Enter USD per EUR.' : 'USD: 1.');
     document.querySelectorAll('tbody tr[data-material-id]').forEach(updateRowTotal);
     updateTotal();
 });

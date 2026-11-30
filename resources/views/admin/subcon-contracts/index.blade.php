@@ -64,7 +64,7 @@ $editableFields = match ($role) {
 <div class="table-responsive border rounded bg-white subcon-contract-scroll">
 <table class="table table-sm table-bordered table-hover align-middle mb-0 subcon-contract-table">
     <colgroup>@foreach($columnWidths as $width)<col style="width: {{ $width }}px">@endforeach</colgroup>
-    <thead class="table-light"><tr>@foreach($columns as $column)<th class="{{ $loop->index < 6 ? 'subcon-sticky-col subcon-sticky-' . ($loop->index + 1) : '' }}">{{ $column['label'] }}</th>@endforeach @if($canEdit)<th>Actions</th>@endif</tr></thead>
+    <thead class="table-light"><tr>@foreach($columns as $column)<th class="{{ $loop->index < 6 ? 'subcon-sticky-col subcon-sticky-' . ($loop->index + 1) : '' }}">{{ $column['label'] }}</th>@endforeach @if($canEdit)<th class="subcon-actions-col">Actions</th>@endif</tr></thead>
     <tbody>
     @forelse($contracts as $row)
         <tr data-masterplan-id="{{ $row->masterplan_id }}" data-cu="{{ $row->CU }}" data-qty="{{ $row->Qty_dis ?? 0 }}" class="{{ ($row->highlight_color ?? '') === 'yellow' ? 'subcon-highlight-yellow' : (($row->highlight_color ?? '') === 'green' ? 'subcon-highlight-green' : '') }}">
@@ -98,7 +98,7 @@ $editableFields = match ($role) {
                     @endif
                 </td>
             @endforeach
-            @if($canEdit)<td class="text-center"><button type="button" class="btn btn-sm btn-outline-primary subcon-copy-row" aria-label="Copy contract fields from {{ $row->CU }}"><i class="bi bi-copy me-1"></i>Copy</button></td>@endif
+            @if($canEdit)<td class="text-center subcon-actions-col"><button type="button" class="btn btn-sm btn-outline-primary subcon-copy-row" aria-label="Copy contract fields from {{ $row->CU }}"><i class="bi bi-copy me-1"></i>Copy</button></td>@endif
         </tr>
     @empty
         <tr><td colspan="{{ count($columns) + ($canEdit ? 1 : 0) }}" class="text-center text-muted py-4">No Subcon CU found.</td></tr>
@@ -148,8 +148,14 @@ $editableFields = match ($role) {
     .subcon-contract-table td.subcon-sticky-col { position: sticky !important; }
     .subcon-contract-table td.subcon-sticky-col { z-index: 3; background-color: #fff; }
     .subcon-contract-table th.subcon-sticky-col { z-index: 30; background-color: #f8f9fa; }
+    .subcon-contract-table th.subcon-actions-col,
+    .subcon-contract-table td.subcon-actions-col { position: sticky; right: 0; min-width: 110px; width: 110px; white-space: nowrap; }
+    .subcon-contract-table th.subcon-actions-col { z-index: 31; background-color: #f8f9fa; }
+    .subcon-contract-table td.subcon-actions-col { z-index: 5; background-color: #fff; box-shadow: -2px 0 0 rgba(0, 0, 0, .12); }
     .subcon-contract-table tr.subcon-highlight-yellow > td.subcon-sticky-col { background-color: #ffd54f !important; }
     .subcon-contract-table tr.subcon-highlight-green > td.subcon-sticky-col { background-color: #81c784 !important; }
+    .subcon-contract-table tr.subcon-highlight-yellow > td.subcon-actions-col { background-color: #ffd54f !important; }
+    .subcon-contract-table tr.subcon-highlight-green > td.subcon-actions-col { background-color: #81c784 !important; }
     .subcon-contract-table .subcon-sticky-1 { left: 0; }
     .subcon-contract-table .subcon-sticky-2 { left: var(--subcon-sticky-1); }
     .subcon-contract-table .subcon-sticky-3 { left: calc(var(--subcon-sticky-1) + var(--subcon-sticky-2)); }

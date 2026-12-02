@@ -171,6 +171,7 @@ Route::middleware('auth')->group(function () {
         Route::get('subcon-contracts-manual', [ManualSubconContractController::class, 'index'])->middleware('role:admin,ppic,accountant,imex,warehouse,ie,prod,development')->name('subcon-contracts-manual.index');
         Route::get('subcon-contracts-manual/export', [ManualSubconContractController::class, 'export'])->middleware('role:admin,ppic,accountant,imex,warehouse,ie,prod,development')->name('subcon-contracts-manual.export');
         Route::post('subcon-contracts-manual', [ManualSubconContractController::class, 'store'])->middleware('role:admin,ppic')->name('subcon-contracts-manual.store');
+        Route::post('subcon-contracts-manual/import', [ManualSubconContractController::class, 'import'])->middleware('role:admin,ppic')->name('subcon-contracts-manual.import');
         Route::put('subcon-contracts-manual', [ManualSubconContractController::class, 'updateAll'])->middleware('role:admin,ppic,accountant,imex')->name('subcon-contracts-manual.update-all');
 
         Route::get('users', [UserManagementController::class, 'index'])->middleware('role:admin')->name('users.index');

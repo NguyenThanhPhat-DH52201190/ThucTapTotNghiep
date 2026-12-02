@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
@@ -60,6 +62,104 @@ class ManualSubconContractController extends Controller
         DB::table('manual_subcon_contracts')->insert($rows);
 
         return redirect()->route('admin.subcon-contracts-manual.index')->with('success', $count.' manual Subcon Contract row(s) added.');
+    }
+
+    public function import(Request $request)
+    {
+        abort_unless(in_array($request->user()->role, ['admin', 'ppic'], true), 403);
+        $request->validate(['file' => 'required|file|mimes:xlsx,xls,csv|max:10240']);
+
+        try {
+            $sheetRows = IOFactory::load($request->file('file')->getRealPath())
+                ->getActiveSheet()->toArray(null, true, true, false);
+        } catch (\Throwable $e) {
+            return back()->withErrors(['file' => 'Không đọc được file Excel. Hãy kiểm tra định dạng và thử lại.']);
+        }
+        if (count($sheetRows) < 2) {
+            return back()->withErrors(['file' => 'File cần có dòng tiêu đề và ít nhất một dòng dữ liệu.']);
+        }
+
+        $fields = $request->user()->role === 'admin'
+            ? array_keys(self::EXPORT_COLUMNS)
+            : [...self::IDENTITY_FIELDS, ...self::PPIC_FIELDS];
+        $fields = array_values(array_diff($fields, ['total_amount']));
+        $aliases = [
+            'subcon / line' => 'subcon_line', 'cs#' => 'cs_no', 'qty' => 'qty',
+            'unit price' => 'unit_price', 'total amount' => null, 'số hợp đồng' => 'contract_no',
+            'ngày hợp đồng' => 'contract_date', 'số phụ lục hđ' => 'appendix_no', 'ngày phụ lục' => 'appendix_date',
+            'mst' => 'tax_code', 'công đoạn gia công' => 'processing_stage', 'số klkx' => 'customs_doc_no',
+            'ngày klkx' => 'customs_doc_date', 'mẫu 12' => 'form_12', 'ngày duyệt mẫu 12' => 'form_12_approved_date',
+            'mẫu 18a' => 'form_18a', 'ngày nhận mẫu 18a' => 'form_18a_received_date',
+            'out date' => 'out_date', 'truck plate' => 'truck_plate', 'in date' => 'in_date',
+            'invoice' => 'invoice_no', 'inv date' => 'invoice_date', 'sl thuc nhan' => 'actual_received_qty',
+            'ngay thanh toan' => 'payment_date', 'stk xuat' => 'export_bank_account', 'ngay tk' => 'customs_declaration_date',
+            'ghi chú' => 'notes', 'highlight' => 'highlight_color',
+        ];
+        $header = array_map(fn ($value) => mb_strtolower(trim((string) $value)), $sheetRows[0]);
+        $columnFields = [];
+        foreach ($header as $index => $name) {
+            $field = $aliases[$name] ?? $name;
+            if (in_array($field, $fields, true)) $columnFields[$index] = $field;
+        }
+        if (!in_array('cs_no', $columnFields, true)) {
+            return back()->withErrors(['file' => 'Không tìm thấy cột CS# trong dòng tiêu đề của file.']);
+        }
+
+        $rules = [
+            'subcon_line' => 'nullable|string|max:191', 'cs_no' => 'nullable|string|max:100', 'style' => 'nullable|string|max:100',
+            'po' => 'nullable|string|max:100', 'customer' => 'nullable|string|max:191', 'qty' => 'nullable|numeric|min:0',
+            'unit_price' => 'nullable|numeric|min:0|max:9999999999999.99', 'contract_no' => 'nullable|string|max:191', 'contract_date' => 'nullable|date',
+            'appendix_no' => 'nullable|string|max:191', 'appendix_date' => 'nullable|date', 'tax_code' => 'nullable|string|max:50',
+            'processing_stage' => 'nullable|string|max:191', 'customs_doc_no' => 'nullable|string|max:191', 'customs_doc_date' => 'nullable|date',
+            'form_12' => 'nullable|string|max:191', 'form_12_approved_date' => 'nullable|date', 'form_18a' => 'nullable|string|max:191',
+            'form_18a_received_date' => 'nullable|date', 'out_date' => 'nullable|date', 'truck_plate' => 'nullable|string|max:50',
+            'in_date' => 'nullable|date', 'invoice_no' => 'nullable|string|max:191', 'invoice_date' => 'nullable|date',
+            'actual_received_qty' => 'nullable|numeric|min:0', 'payment_date' => 'nullable|date',
+            'export_bank_account' => 'nullable|string|max:191', 'customs_declaration_date' => 'nullable|date',
+            'highlight_color' => 'nullable|in:yellow,green', 'notes' => 'nullable|string|max:5000',
+        ];
+        $rules = array_intersect_key($rules, array_flip($fields));
+        $importRows = [];
+        foreach (array_slice($sheetRows, 1) as $offset => $values) {
+            $row = [];
+            foreach ($columnFields as $column => $field) {
+                $value = $values[$column] ?? null;
+                if (is_string($value)) $value = trim($value);
+                if ($value === '') $value = null;
+                if ($value !== null && str_ends_with($field, '_date')) {
+                    try {
+                        $value = is_numeric($value)
+                            ? ExcelDate::excelToDateTimeObject((float) $value)->format('Y-m-d')
+                            : \Carbon\Carbon::parse((string) $value)->format('Y-m-d');
+                    } catch (\Throwable $e) {
+                        $value = null;
+                    }
+                }
+                if ($field === 'highlight_color') {
+                    $highlight = mb_strtolower((string) $value);
+                    if ($highlight === 'yellow' || str_contains($highlight, 'vàng') || str_contains($highlight, 'vÃ ng')) $value = 'yellow';
+                    elseif ($highlight === 'green' || str_contains($highlight, 'xanh')) $value = 'green';
+                }
+                $row[$field] = $value;
+            }
+            if (collect($row)->filter(fn ($value) => $value !== null && $value !== '')->isEmpty()) continue;
+            $validator = Validator::make($row, $rules);
+            if ($validator->fails()) {
+                return back()->withErrors(['file' => 'Dòng '.($offset + 2).': '.$validator->errors()->first()]);
+            }
+            $importRows[] = [...$validator->validated(), 'created_at' => now(), 'updated_at' => now()];
+            if (count($importRows) > 5000) {
+                return back()->withErrors(['file' => 'File chỉ được chứa tối đa 5.000 dòng dữ liệu.']);
+            }
+        }
+        if (!$importRows) return back()->withErrors(['file' => 'Không tìm thấy dòng dữ liệu hợp lệ trong file.']);
+
+        DB::transaction(function () use ($importRows) {
+            foreach (array_chunk($importRows, 500) as $chunk) DB::table('manual_subcon_contracts')->insert($chunk);
+        });
+
+        return redirect()->route('admin.subcon-contracts-manual.index')
+            ->with('success', count($importRows).' dòng đã được import vào Manual Subcon Contract.');
     }
 
     public function updateAll(Request $request)

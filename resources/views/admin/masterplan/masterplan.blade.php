@@ -664,11 +664,7 @@ $hideMidCols = $isAccountant;
                 <td class="col-qty">{{ $item->Order_Qty }}</td>
                 <td class="col-date col-date-sticky sticky-col sticky-5">{{ $item->Confirm_date ?? '' }}</td>
                 <td class="col-date">
-                    @if($isQaQc)
-                    <input form="masterplan-row-{{ $item->id }}" type="datetime-local" name="cutoff_time" class="form-control form-control-sm masterplan-inline-input" value="{{ $item->cutoff_time ? \Carbon\Carbon::parse($item->cutoff_time)->format('Y-m-d\\TH:i') : '' }}" aria-label="Cutoff time for {{ $item->CU }}">
-                    @else
                     {{ $item->cutoff_time ? \Carbon\Carbon::parse($item->cutoff_time)->format('H d/m/Y') : '' }}
-                    @endif
                 </td>
                 <td>{{ $item->inWHDate ?? '' }}</td>
                 @if($isQaQc)

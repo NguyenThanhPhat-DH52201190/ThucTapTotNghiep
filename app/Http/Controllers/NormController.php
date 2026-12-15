@@ -22,6 +22,7 @@ class NormController extends Controller
     {
         return DB::table('order_material_requirements as norm')
             ->where('norm.is_excluded', false)
+            ->where('norm.required_qty', '>', 0)
             ->join('ocs', 'ocs.id', '=', 'norm.cutsheet_id')
             ->leftJoin('bom_headers', 'bom_headers.id', '=', 'norm.bom_header_id')
             ->leftJoin('bom_items as source_item', 'source_item.id', '=', 'norm.bom_item_id')

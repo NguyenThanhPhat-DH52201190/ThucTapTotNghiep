@@ -109,7 +109,20 @@ class MasterDataController extends Controller
                     ->orWhere('materials.material_name', 'like', '%'.$materialSearch.'%')
                     ->orWhere('materials.color', 'like', '%'.$materialSearch.'%')
                     ->orWhere('materials.size', 'like', '%'.$materialSearch.'%')
-                    ->orWhere('materials.unit', 'like', '%'.$materialSearch.'%')))
+                    ->orWhere('materials.unit', 'like', '%'.$materialSearch.'%')
+                    ->orWhereExists(function ($usage) use ($materialSearch) {
+                        $usage->selectRaw('1')
+                            ->from('bom_items')
+                            ->join('bom_headers', 'bom_headers.id', '=', 'bom_items.bom_header_id')
+                            ->where(function ($link) {
+                                $link->whereColumn('bom_items.material_id', 'materials.id')
+                                    ->orWhere(function ($legacyLink) {
+                                        $legacyLink->whereNull('bom_items.material_id')
+                                            ->whereColumn('bom_items.material_code', 'materials.internal_code');
+                                    });
+                            })
+                            ->where('bom_headers.style_no', 'like', '%'.$materialSearch.'%');
+                    })))
             ->groupBy('materials.id', 'materials.copied_from_material_id', 'materials.internal_code', 'materials.old_code', 'materials.material_name', 'materials.color', 'materials.size', 'materials.unit', 'materials.material_type', 'materials.category_id', 'materials.subcategory_id', 'materials.created_at', 'materials.updated_at', 'materials.image_path', 'material_categories.name', 'material_subcategories.name', 'copy_source.id', 'copy_source.internal_code', 'copy_source_category.name', 'copy_source_subcategory.name')
             ->orderByRaw('COALESCE(copy_source_category.name, material_categories.name)')
             ->orderByRaw('COALESCE(copy_source_subcategory.name, material_subcategories.name)')
@@ -117,6 +130,25 @@ class MasterDataController extends Controller
             ->orderByRaw('CASE WHEN copy_source.id IS NULL THEN 0 ELSE 1 END')
             ->orderBy('materials.internal_code')
             ->paginate(20)->withQueryString();
+        $materialIds = $materials->getCollection()->pluck('id');
+        $materialUsageById = DB::table('materials')
+            ->join('bom_items', function ($join) {
+                $join->on('bom_items.material_id', '=', 'materials.id')
+                    ->orOn(function ($legacyLink) {
+                        $legacyLink->whereNull('bom_items.material_id')
+                            ->on('bom_items.material_code', '=', 'materials.internal_code');
+                    });
+            })
+            ->join('bom_headers', 'bom_headers.id', '=', 'bom_items.bom_header_id')
+            ->whereIn('materials.id', $materialIds)
+            ->whereNotNull('bom_headers.style_no')
+            ->where('bom_headers.style_no', '<>', '')
+            ->select('materials.id as material_id', 'bom_headers.style_no')
+            ->distinct()
+            ->orderBy('bom_headers.style_no')
+            ->get()
+            ->groupBy('material_id')
+            ->map(fn ($usages) => $usages->pluck('style_no')->values());
         $suppliers = DB::table('suppliers')->where('status', 'active')->orderBy('name')->get();
         $mappingSearch = trim((string) $request->input('mapping_search', ''));
         $mappingSort = $request->input('mapping_supplier_sort') === 'code_desc' ? 'desc' : 'asc';
@@ -146,6 +178,8 @@ class MasterDataController extends Controller
         $materialSearchSuggestions = collect(['internal_code', 'old_code', 'material_name', 'color', 'size', 'unit'])
             ->flatMap(fn ($column) => DB::table('materials')->whereNotNull($column)->where($column, '<>', '')
                 ->select($column)->distinct()->orderBy($column)->limit(100)->pluck($column))
+            ->merge(DB::table('bom_headers')->whereNotNull('style_no')->where('style_no', '<>', '')
+                ->select('style_no')->distinct()->orderBy('style_no')->limit(100)->pluck('style_no'))
             ->unique()->values();
         $mappingSearchSuggestions = collect([
             DB::table('materials')->join('material_vendors', 'materials.id', '=', 'material_vendors.material_id')->whereNotNull('materials.internal_code')->where('materials.internal_code', '<>', '')->select('materials.internal_code')->distinct()->orderBy('materials.internal_code')->limit(100)->pluck('materials.internal_code'),
@@ -159,7 +193,7 @@ class MasterDataController extends Controller
             DB::table('material_vendors')->whereNotNull('supplier_description')->where('supplier_description', '<>', '')->select('supplier_description')->distinct()->orderBy('supplier_description')->limit(100)->pluck('supplier_description'),
             DB::table('material_vendors')->whereNotNull('supplier_color_code')->where('supplier_color_code', '<>', '')->select('supplier_color_code')->distinct()->orderBy('supplier_color_code')->limit(100)->pluck('supplier_color_code'),
         ])->flatten()->unique()->values();
-        return view('admin.master-data.materials', compact('materials', 'suppliers', 'vendorMappings', 'categories', 'subcategories', 'mappingMaterials', 'materialSearchSuggestions', 'mappingSearchSuggestions'));
+        return view('admin.master-data.materials', compact('materials', 'materialUsageById', 'suppliers', 'vendorMappings', 'categories', 'subcategories', 'mappingMaterials', 'materialSearchSuggestions', 'mappingSearchSuggestions'));
     }
 
     private function materialRules(?int $id = null): array

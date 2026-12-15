@@ -856,7 +856,7 @@ class MasterPlanController extends Controller
         $fieldsByRole = [
             'warehouse' => ['Norm_date', 'fabric_issue_date', 'trims_issue_date', 'mps_notes'],
             'accountant' => ['mps_notes'],
-            'qa_qc' => ['3rd_PartyInspection', 'qa_inspection_date', 'qa_status', 'cutoff_time'],
+            'qa_qc' => ['3rd_PartyInspection', 'qa_inspection_date', 'qa_status'],
             'ppic' => ['Fabric1', 'ETA1', 'Actual', 'Fabric2', 'ETA2', 'Linning', 'ETA3', 'Pocket', 'ETA4', 'Trim'],
         ];
         $fields = $fieldsByRole[$role];
@@ -866,7 +866,6 @@ class MasterPlanController extends Controller
                 'mps_notes' => 'nullable|string|max:5000',
                 '3rd_PartyInspection' => 'nullable|string|max:50',
                 'qa_status' => 'required|in:approved,not_approved',
-                'cutoff_time' => 'nullable|date_format:Y-m-d\\TH:i',
                 'Fabric1', 'Fabric2', 'Linning', 'Pocket', 'Trim' => 'nullable|string|max:50',
                 'ETA1', 'Actual', 'ETA2', 'ETA3', 'ETA4' => 'nullable|date',
             };
@@ -878,13 +877,11 @@ class MasterPlanController extends Controller
                 $updates = ['updated_at' => now()];
                 foreach ($fields as $field) {
                     $value = $row[$field] ?? null;
-                    $updates[$field] = $field === 'cutoff_time'
-                        ? $this->nullableDateTime($value)
-                        : (in_array($field, ['Norm_date', 'fabric_issue_date', 'trims_issue_date', 'qa_inspection_date', 'ETA1', 'Actual', 'ETA2', 'ETA3', 'ETA4'], true)
+                    $updates[$field] = in_array($field, ['Norm_date', 'fabric_issue_date', 'trims_issue_date', 'qa_inspection_date', 'ETA1', 'Actual', 'ETA2', 'ETA3', 'ETA4'], true)
                         ? $this->nullableDate($value)
                         : (in_array($field, ['3rd_PartyInspection', 'mps_notes', 'Fabric1', 'Fabric2', 'Linning', 'Pocket', 'Trim'], true)
                             ? (filled($value) ? $value : null)
-                            : $value));
+                            : $value);
                 }
                 DB::table('mtp')->where('id', $row['id'])->update($updates);
             }
@@ -898,20 +895,27 @@ class MasterPlanController extends Controller
     {
         abort_unless(in_array($request->user()?->role, ['admin', 'qa_qc'], true), 403);
 
-        $data = $request->validate([
+        $isAdmin = $request->user()?->role === 'admin';
+        $rules = [
             '3rd_PartyInspection' => 'nullable|string|max:50',
             'qa_inspection_date' => 'nullable|date',
-            'cutoff_time' => 'nullable|date_format:Y-m-d\\TH:i',
             'qa_status' => 'required|in:approved,not_approved',
-        ]);
+        ];
+        if ($isAdmin) {
+            $rules['cutoff_time'] = 'nullable|date_format:Y-m-d\\TH:i';
+        }
+        $data = $request->validate($rules);
 
-        $updated = DB::table('mtp')->where('id', $id)->update([
+        $updates = [
             '3rd_PartyInspection' => filled($data['3rd_PartyInspection'] ?? null) ? $data['3rd_PartyInspection'] : null,
             'qa_inspection_date' => $this->nullableDate($data['qa_inspection_date'] ?? null),
-            'cutoff_time' => $this->nullableDateTime($data['cutoff_time'] ?? null),
             'qa_status' => $data['qa_status'],
             'updated_at' => now(),
-        ]);
+        ];
+        if ($isAdmin) {
+            $updates['cutoff_time'] = $this->nullableDateTime($data['cutoff_time'] ?? null);
+        }
+        $updated = DB::table('mtp')->where('id', $id)->update($updates);
 
         abort_unless($updated || DB::table('mtp')->where('id', $id)->exists(), 404);
 
